@@ -1,0 +1,1116 @@
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BioVis 3D: Human Systems</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #243044 0%, #161f2e 55%, #0f1623 100%);
+      font-family: 'Inter', sans-serif;
+      color: #e2e8f0;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    /* Dark Glassmorphism Lembut (Eye-Friendly) */
+    .glass-panel {
+      background: rgba(20, 29, 44, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 10px 30px rgba(8, 12, 20, 0.38);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Label Anatomi 3D Bersih */
+    #labels-container {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      overflow: hidden;
+    }
+    .organ-label {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      color: #f1f5f9;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+      transition: opacity 0.22s ease;
+    }
+    .organ-label::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -4px;
+      transform: translateX(-50%);
+      border-width: 4px 4px 0 4px;
+      border-style: solid;
+      border-color: rgba(148, 163, 184, 0.45) transparent transparent transparent;
+    }
+    #toast-msg {
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Container Canvas 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Layer Label Anatomi -->
+  <div id="labels-container"></div>
+
+  <!-- UI Dashboard Atas -->
+  <header class="pointer-events-none fixed top-0 left-0 right-0 z-20 p-3 flex flex-col gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <div class="glass-panel pointer-events-auto rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+        <div class="w-2.5 h-2.5 rounded-full bg-teal-400"></div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">BioVis 3D</h1>
+          <p class="text-[10px] text-slate-400 leading-tight">Anatomical Studio</p>
+        </div>
+      </div>
+
+      <!-- Tombol Aksi Cepat -->
+      <div class="glass-panel pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1">
+        <button id="btn-toggle-labels" class="px-2.5 py-1.5 rounded-xl bg-slate-800/85 hover:bg-slate-700/85 text-[11px] font-medium text-teal-200 transition active:scale-95">
+          Label: ON
+        </button>
+        <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-slate-800/85 hover:bg-slate-700/85 text-[11px] font-medium text-slate-200 transition active:scale-95">
+          Reset
+        </button>
+        <button id="btn-export-png" class="px-2.5 py-1.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 text-[11px] font-semibold text-white transition active:scale-95">
+          Clear PNG
+        </button>
+      </div>
+    </div>
+
+    <!-- Pilihan Sistem Organ (Smart Dimming) -->
+    <div class="glass-panel pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <button data-system="all" class="sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-teal-500/90 text-slate-950 shadow transition">
+        Semua Organ
+      </button>
+      <button data-system="respiratory" class="sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Pernapasan
+      </button>
+      <button data-system="digestive" class="sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Pencernaan
+      </button>
+      <button data-system="excretory" class="sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Ekskresi
+      </button>
+      <button data-system="circulatory" class="sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Peredaran Darah
+      </button>
+    </div>
+  </header>
+
+  <!-- UI Dashboard Bawah -->
+  <footer class="pointer-events-none fixed bottom-0 left-0 right-0 z-20 p-3 flex flex-col gap-2">
+    <!-- Panel Simulasi Fisiologis -->
+    <div id="sim-panel" class="hidden glass-panel pointer-events-auto rounded-2xl p-2.5">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <span class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          Simulasi Fisiologis
+        </span>
+        <button id="btn-sim-play" class="px-2.5 py-0.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-[11px] font-medium text-slate-100 transition">
+          Pause
+        </button>
+      </div>
+      <div id="sim-buttons" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      <p id="sim-desc" class="mt-2 text-[11px] text-slate-300 leading-snug hidden"></p>
+    </div>
+
+    <!-- Baris Pilihan Kondisi Lapisan Tubuh -->
+    <div class="glass-panel pointer-events-auto rounded-2xl p-1.5 flex items-center justify-between gap-1.5">
+      <button data-layer="full_skin" class="layer-btn flex-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Full Kulit
+      </button>
+      <button data-layer="organ_xray" class="layer-btn flex-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-200 text-slate-900 shadow transition">
+        Transparansi Organ
+      </button>
+      <button data-layer="vascular_muscular" class="layer-btn flex-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition">
+        Otot & Vaskular
+      </button>
+    </div>
+  </footer>
+
+  <!-- Toast Info Organ / Ekspor -->
+  <div id="toast-msg" class="pointer-events-none fixed top-28 left-1/2 -translate-x-1/2 z-30 opacity-0 translate-y-2 glass-panel rounded-xl px-4 py-2 text-xs font-medium text-slate-100 text-center max-w-[90vw]"></div>
+
+  <script>
+    // =========================================================================
+    // 1. GENERATOR TEKSTUR PROSEDURAL HD (CANVAS TEXTURE + BUMP + ROUGHNESS)
+    // =========================================================================
+    function createNoiseTexture(baseColor, accentColor, grainAmount, size = 512) {
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, size, size);
+
+      // Variasi organik lembut
+      for (let i = 0; i < grainAmount; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 1 + Math.random() * 5;
+        ctx.fillStyle = accentColor;
+        ctx.globalAlpha = 0.04 + Math.random() * 0.08;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createSkinTextures() {
+      const size = 512;
+      const colorCanvas = document.createElement('canvas');
+      const bumpCanvas = document.createElement('canvas');
+      colorCanvas.width = bumpCanvas.width = size;
+      colorCanvas.height = bumpCanvas.height = size;
+      const cCtx = colorCanvas.getContext('2d');
+      const bCtx = bumpCanvas.getContext('2d');
+
+      // Warna dasar kulit hangat alami (tidak pucat / tidak oranye plastik)
+      const grad = cCtx.createLinearGradient(0, 0, size, size);
+      grad.addColorStop(0, '#d8aa8b');
+      grad.addColorStop(0.5, '#cfa081');
+      grad.addColorStop(1, '#c69577');
+      cCtx.fillStyle = grad;
+      cCtx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Bercak tonal halus + pori-pori kulit
+      for (let i = 0; i < 4500; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 0.6 + Math.random() * 1.4;
+        cCtx.fillStyle = Math.random() > 0.5 ? 'rgba(165, 108, 82, 0.09)' : 'rgba(235, 200, 175, 0.08)';
+        cCtx.beginPath(); cCtx.arc(x, y, r, 0, Math.PI * 2); cCtx.fill();
+
+        bCtx.fillStyle = Math.random() > 0.5 ? 'rgba(105,105,105,0.22)' : 'rgba(155,155,155,0.18)';
+        bCtx.beginPath(); bCtx.arc(x, y, r * 0.9, 0, Math.PI * 2); bCtx.fill();
+      }
+
+      // Bayangan halus pembuluh darah tipis di bawah kulit
+      cCtx.strokeStyle = 'rgba(110, 128, 155, 0.11)';
+      cCtx.lineWidth = 1.6;
+      for (let v = 0; v < 14; v++) {
+        cCtx.beginPath();
+        let vx = Math.random() * size;
+        let vy = Math.random() * size;
+        cCtx.moveTo(vx, vy);
+        for (let s = 0; s < 5; s++) {
+          vx += (Math.random() - 0.5) * 45;
+          vy += 20 + Math.random() * 35;
+          cCtx.lineTo(vx, vy);
+        }
+        cCtx.stroke();
+      }
+
+      const map = new THREE.CanvasTexture(colorCanvas);
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 2);
+      bumpMap.repeat.set(3, 3);
+      return { map, bumpMap };
+    }
+
+    function createMuscleTextures() {
+      const size = 512;
+      const colorCanvas = document.createElement('canvas');
+      const bumpCanvas = document.createElement('canvas');
+      colorCanvas.width = bumpCanvas.width = size;
+      colorCanvas.height = bumpCanvas.height = size;
+      const cCtx = colorCanvas.getContext('2d');
+      const bCtx = bumpCanvas.getContext('2d');
+
+      cCtx.fillStyle = '#6f1d24';
+      cCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = '#707070';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Garis-garis serat otot lurik vertikal dengan fascia putih halus
+      for (let x = 0; x < size; x += 3) {
+        const wave = Math.sin(x * 0.25) * 14;
+        const bright = Math.random() > 0.88;
+        cCtx.strokeStyle = bright ? 'rgba(218, 175, 168, 0.28)' : (Math.random() > 0.5 ? '#8f262f' : '#531319');
+        cCtx.lineWidth = 1.5 + Math.random() * 1.8;
+        cCtx.beginPath();
+        cCtx.moveTo(x, 0);
+        cCtx.bezierCurveTo(x + wave, size * 0.33, x - wave, size * 0.66, x, size);
+        cCtx.stroke();
+
+        bCtx.strokeStyle = bright ? '#c8c8c8' : (Math.random() > 0.5 ? '#a2a2a2' : '#404040');
+        bCtx.lineWidth = 1.8;
+        bCtx.beginPath();
+        bCtx.moveTo(x, 0);
+        bCtx.bezierCurveTo(x + wave, size * 0.33, x - wave, size * 0.66, x, size);
+        bCtx.stroke();
+      }
+
+      const map = new THREE.CanvasTexture(colorCanvas);
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 2);
+      bumpMap.repeat.set(2, 2);
+      return { map, bumpMap };
+    }
+
+    function createBrainTexture() {
+      const size = 256;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c89e9a';
+      ctx.fillRect(0, 0, size, size);
+      // Lipatan sulci/gyri otak
+      for (let i = 0; i < 65; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? '#8c5f5c' : '#e0beb9';
+        ctx.lineWidth = 3 + Math.random() * 4;
+        ctx.beginPath();
+        const sx = Math.random() * size;
+        const sy = Math.random() * size;
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(
+          sx + (Math.random() - 0.5) * 60, sy + (Math.random() - 0.5) * 60,
+          sx + (Math.random() - 0.5) * 60, sy + (Math.random() - 0.5) * 60,
+          sx + (Math.random() - 0.5) * 50, sy + (Math.random() - 0.5) * 50
+        );
+        ctx.stroke();
+      }
+      return new THREE.CanvasTexture(c);
+    }
+
+    // =========================================================================
+    // 2. KONFIGURASI DATA ANATOMI, SMART DIMMING & SIMULASI
+    // =========================================================================
+    const SYSTEM_LABELS = {
+      all: 'Semua Organ',
+      respiratory: 'Sistem Pernapasan',
+      digestive: 'Sistem Pencernaan',
+      excretory: 'Sistem Ekskresi',
+      circulatory: 'Sistem Peredaran Darah'
+    };
+
+    const LAYER_LABELS = {
+      full_skin: 'Full Kulit',
+      organ_xray: 'Transparansi Organ',
+      vascular_muscular: 'Otot & Vaskular'
+    };
+
+    const SMART_DIMMING_MATRIX = {
+      all: ['brain', 'trachea', 'lungs', 'heart', 'esophagus', 'liver', 'gallbladder', 'stomach', 'intestines', 'kidneys', 'ureters', 'bladder'],
+      respiratory: ['trachea', 'lungs'],
+      digestive: ['esophagus', 'liver', 'gallbladder', 'stomach', 'intestines'],
+      excretory: ['kidneys', 'ureters', 'bladder'],
+      circulatory: ['heart', 'lungs']
+    };
+
+    const ORGAN_DATA = [
+      { id: 'brain', name: 'Otak', pos: [0, 1.66, 0.0], color: 0xd4a5a0, info: 'Pusat kontrol sistem saraf, pikiran, dan koordinasi tubuh.' },
+      { id: 'trachea', name: 'Trakea & Epiglotis', pos: [0, 1.40, 0.035], color: 0xb0c4d8, info: 'Saluran udara utama yang dilengkapi cincin tulang rawan.' },
+      { id: 'lungs', name: 'Paru-paru', pos: [0, 1.24, 0.015], color: 0xc97b7f, info: 'Organ pertukaran gas O2 dan CO2 melalui jutaan alveolus.' },
+      { id: 'heart', name: 'Jantung', pos: [-0.035, 1.21, 0.075], color: 0x9f2a2f, info: 'Memompa darah kaya O2 (sistemik) dan miskin O2 (pulmonal).' },
+      { id: 'esophagus', name: 'Esofagus', pos: [0, 1.32, -0.025], color: 0xb87664, info: 'Saluran otot pendorong makanan dari faring menuju lambung.' },
+      { id: 'liver', name: 'Hati', pos: [0.085, 1.03, 0.045], color: 0x733228, info: 'Memproduksi empedu, menyimpan glikogen, dan menyaring racun.' },
+      { id: 'gallbladder', name: 'Kantung Empedu', pos: [0.078, 0.96, 0.085], color: 0x6b8f3b, info: 'Menyimpan cairan empedu untuk mengemulsi lemak.' },
+      { id: 'stomach', name: 'Lambung', pos: [-0.072, 0.99, 0.052], color: 0xb8664e, info: 'Mencerna makanan secara mekanis dan kimiawi dengan asam lambung.' },
+      { id: 'intestines', name: 'Usus Halus & Besar', pos: [0, 0.79, 0.052], color: 0xc49a7e, info: 'Menyerap nutrisi makanan melalui vili dan mengatur kadar air.' },
+      { id: 'kidneys', name: 'Ginjal', pos: [0, 0.94, -0.075], color: 0x7d2929, info: 'Menyaring darah dan membentuk urin di jutaan nefron.' },
+      { id: 'ureters', name: 'Ureter', pos: [0, 0.77, -0.05], color: 0xcab98b, info: 'Menyalurkan urin dari ginjal menuju kandung kemih.' },
+      { id: 'bladder', name: 'Kandung Kemih', pos: [0, 0.61, 0.035], color: 0xbda172, info: 'Menampung urin sementara sebelum dikeluarkan.' }
+    ];
+
+    const SIM_OPTIONS = {
+      respiratory: [
+        { id: 'resp_normal', label: 'Bernapas Normal', desc: 'Diafragma berkontraksi, paru-paru mengembang, O2 masuk & CO2 keluar.' },
+        { id: 'resp_cough', label: 'Fenomena Batuk', desc: 'Iritasi trakea memicu penutupan epiglotis & semburan udara berkecepatan tinggi.' },
+        { id: 'resp_choke', label: 'Fenomena Tersedak', desc: 'Bolus makanan salah jalur masuk ke trakea dan menyumbat aliran napas.' }
+      ],
+      digestive: [
+        { id: 'dig_peristalsis', label: 'Peristaltik & Penyerapan', desc: 'Gelombang otot esofagus mendorong makanan ke lambung hingga diserap di usus.' },
+        { id: 'dig_bile', label: 'Sekresi Empedu', desc: 'Cairan empedu dari hati & kantung empedu dialirkan ke usus untuk mengemulsi lemak.' }
+      ],
+      excretory: [
+        { id: 'exc_nephron', label: 'Pembentukan Urin (Nefron)', desc: 'Filtrasi -> Reabsorpsi -> Augmentasi di ginjal hingga mengalir ke kandung kemih.' }
+      ],
+      circulatory: [
+        { id: 'circ_heartbeat', label: 'Detak Jantung & Sirkulasi', desc: 'Aliran darah kaya O2 (merah) & miskin O2 (biru) mengikuti siklus detak jantung.' }
+      ]
+    };
+
+    const state = {
+      layerMode: 'organ_xray',
+      activeSystem: 'all',
+      activeSim: 'none',
+      isSimPlaying: true,
+      showLabels: true
+    };
+
+    // =========================================================================
+    // 3. INISIALISASI SCENE, PENCAHAYAAN STUDIO MEDIS & KAMERA
+    // =========================================================================
+    let scene, camera, renderer, controls;
+    let bodyGroup, skinMeshes = [], muscleMeshes = [], vesselGroup, skeletonGroup;
+    let organObjects = {};
+    let simParticle, simParticle2;
+    let simClock = 0;
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const container = document.getElementById('canvas-container');
+    const labelsContainer = document.getElementById('labels-container');
+
+    let skinTex, muscleTex, brainTex, lungBump;
+
+    function initScene() {
+      scene = new THREE.Scene();
+
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || window.innerHeight;
+
+      camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+      camera.position.set(0, 1.06, 3.05);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(width, height);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.02;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.target.set(0, 0.98, 0);
+      controls.minDistance = 0.45;
+      controls.maxDistance = 5.8;
+      controls.update();
+
+      // Pencahayaan Studio Medis 3 Titik (Lembut & Nyaman di Mata)
+      const hemi = new THREE.HemisphereLight(0xeef2f7, 0x334155, 0.82);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xfff1e0, 0.95);
+      keyLight.position.set(2.8, 4.5, 3.8);
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.45);
+      fillLight.position.set(-3.0, 2.0, 2.0);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.55);
+      rimLight.position.set(0, 2.5, -3.5);
+      scene.add(rimLight);
+
+      // Lantai studio lembut
+      const floorGeo = new THREE.CircleGeometry(1.4, 48);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.9,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.35
+      });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -0.02;
+      scene.add(floor);
+
+      // Generate tekstur prosedural HD
+      skinTex = createSkinTextures();
+      muscleTex = createMuscleTextures();
+      brainTex = createBrainTexture();
+      lungBump = createNoiseTexture('#7f7f7f', '#525252', 2000, 256);
+
+      bodyGroup = new THREE.Group();
+      scene.add(bodyGroup);
+
+      buildAnatomicalBody();
+      buildSkeleton();
+      buildVessels();
+      buildOrgans();
+      buildSimParticles();
+
+      applyLayerMode(state.layerMode);
+      applySmartDimming();
+
+      window.addEventListener('resize', onWindowResize);
+      renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    }
+
+    // Membangun Tubuh Manusia Proporsional dengan LatheGeometry & Kurva Alami
+    function buildAnatomicalBody() {
+      const makeSkinMat = () => new THREE.MeshPhysicalMaterial({
+        map: skinTex.map,
+        bumpMap: skinTex.bumpMap,
+        bumpScale: 0.008,
+        roughness: 0.62,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false
+      });
+
+      const makeMuscleMat = () => new THREE.MeshStandardMaterial({
+        map: muscleTex.map,
+        bumpMap: muscleTex.bumpMap,
+        bumpScale: 0.015,
+        roughness: 0.56,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: true
+      });
+
+      // Profil Torso + Leher (LatheGeometry halus dari pinggul -> pinggang -> dada -> bahu -> leher)
+      const torsoPoints = [
+        new THREE.Vector2(0.01, 0.52),
+        new THREE.Vector2(0.145, 0.56), // Dasar panggul
+        new THREE.Vector2(0.195, 0.68), // Pinggul
+        new THREE.Vector2(0.17, 0.80),  // Pinggang bawah
+        new THREE.Vector2(0.165, 0.92), // Pinggang ramping
+        new THREE.Vector2(0.205, 1.12), // Rusuk bawah
+        new THREE.Vector2(0.235, 1.28), // Dada penuh
+        new THREE.Vector2(0.225, 1.38), // Bahu
+        new THREE.Vector2(0.13, 1.43),  // Pangkal leher
+        new THREE.Vector2(0.068, 1.47), // Leher bawah
+        new THREE.Vector2(0.062, 1.54)  // Leher atas
+      ];
+      const torsoGeo = new THREE.LatheGeometry(torsoPoints, 36);
+      torsoGeo.scale(1.06, 1.0, 0.68); // Pipihkan depan-belakang agar anatomis
+
+      // Kepala proporsional (rahang lebih ramping, tempurung belakang membulat)
+      const headGeo = new THREE.SphereGeometry(0.115, 32, 28);
+      headGeo.scale(0.88, 1.12, 0.98);
+
+      // Lengan (Atas -> Siku -> Bawah) & Tangan
+      const armCurveL = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.24, 1.34, 0),
+        new THREE.Vector3(-0.295, 1.08, 0.01),
+        new THREE.Vector3(-0.315, 0.82, 0.03),
+        new THREE.Vector3(-0.325, 0.72, 0.04)
+      ]);
+      const armCurveR = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.24, 1.34, 0),
+        new THREE.Vector3(0.295, 1.08, 0.01),
+        new THREE.Vector3(0.315, 0.82, 0.03),
+        new THREE.Vector3(0.325, 0.72, 0.04)
+      ]);
+      const armGeoL = new THREE.TubeGeometry(armCurveL, 24, 0.048, 16, false);
+      const armGeoR = new THREE.TubeGeometry(armCurveR, 24, 0.048, 16, false);
+
+      // Kaki (Paha -> Lutut -> Betis -> Pergelangan)
+      const legPoints = [
+        new THREE.Vector2(0.038, 0.03), // Pergelangan
+        new THREE.Vector2(0.058, 0.22), // Betis
+        new THREE.Vector2(0.054, 0.34), // Lutut
+        new THREE.Vector2(0.088, 0.56), // Paha
+        new THREE.Vector2(0.095, 0.66)  // Pangkal paha
+      ];
+      const legGeo = new THREE.LatheGeometry(legPoints, 24);
+
+      const parts = [
+        { geo: torsoGeo, pos: [0, 0, 0] },
+        { geo: headGeo, pos: [0, 1.65, 0.01] },
+        { geo: armGeoL, pos: [0, 0, 0] },
+        { geo: armGeoR, pos: [0, 0, 0] },
+        { geo: legGeo, pos: [-0.098, 0, 0] },
+        { geo: legGeo.clone(), pos: [0.098, 0, 0] }
+      ];
+
+      parts.forEach((p) => {
+        const sMesh = new THREE.Mesh(p.geo, makeSkinMat());
+        sMesh.position.set(...p.pos);
+        bodyGroup.add(sMesh);
+        skinMeshes.push(sMesh);
+
+        const mMesh = new THREE.Mesh(p.geo.clone(), makeMuscleMat());
+        mMesh.position.set(...p.pos);
+        mMesh.scale.setScalar(0.965);
+        mMesh.visible = false;
+        bodyGroup.add(mMesh);
+        muscleMeshes.push(mMesh);
+      });
+    }
+
+    // Kerangka Tulang Rusuk & Tulang Belakang Halus (untuk kedalaman medis di mode X-Ray)
+    function buildSkeleton() {
+      skeletonGroup = new THREE.Group();
+      const boneMat = new THREE.MeshStandardMaterial({
+        color: 0xd6d3cb,
+        roughness: 0.7,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false
+      });
+
+      // Tulang belakang
+      const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.78, 12), boneMat);
+      spine.position.set(0, 1.05, -0.095);
+      skeletonGroup.add(spine);
+
+      // 6 pasang tulang rusuk melengkung halus
+      for (let i = 0; i < 6; i++) {
+        const y = 1.32 - i * 0.052;
+        const r = 0.145 + Math.sin((i / 5) * Math.PI) * 0.032;
+        const ribGeo = new THREE.TorusGeometry(r, 0.0085, 8, 28, Math.PI * 1.45);
+        const rib = new THREE.Mesh(ribGeo, boneMat);
+        rib.position.set(0, y, -0.01);
+        rib.rotation.x = Math.PI / 2 + 0.18;
+        rib.rotation.z = -Math.PI * 0.22;
+        rib.scale.set(1.08, 0.72, 1);
+        skeletonGroup.add(rib);
+      }
+
+      bodyGroup.add(skeletonGroup);
+    }
+
+    // Jaringan Pembuluh Arteri & Vena Bercabang (TubeGeometry)
+    function buildVessels() {
+      vesselGroup = new THREE.Group();
+      const arteryMat = new THREE.MeshStandardMaterial({ color: 0xb93838, roughness: 0.45 });
+      const veinMat = new THREE.MeshStandardMaterial({ color: 0x4b6a9b, roughness: 0.45 });
+
+      const addTube = (pts, r, mat) => {
+        const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, r, 10, false), mat);
+        vesselGroup.add(mesh);
+      };
+
+      // Aorta & Arteri utama
+      addTube([[0, 1.24, 0.05], [0.02, 1.05, 0.02], [0.025, 0.72, 0.02], [0.095, 0.3, 0.02]], 0.009, arteryMat);
+      addTube([[0.025, 0.72, 0.02], [-0.095, 0.3, 0.02]], 0.0085, arteryMat);
+      addTube([[0.02, 1.34, 0.02], [0.22, 1.31, 0.01], [0.3, 0.85, 0.03]], 0.006, arteryMat);
+      addTube([[-0.02, 1.34, 0.02], [-0.22, 1.31, 0.01], [-0.3, 0.85, 0.03]], 0.006, arteryMat);
+
+      // Vena Cava & Vena utama
+      addTube([[-0.02, 1.26, 0.04], [-0.028, 1.0, 0.02], [-0.025, 0.72, 0.02], [-0.08, 0.3, 0.01]], 0.009, veinMat);
+      addTube([[-0.025, 0.72, 0.02], [0.08, 0.3, 0.01]], 0.0085, veinMat);
+
+      vesselGroup.visible = false;
+      bodyGroup.add(vesselGroup);
+    }
+
+    // Membangun 12 Organ Anatomis dengan Bentuk & Tekstur Realistis
+    function buildOrgans() {
+      ORGAN_DATA.forEach((data) => {
+        const group = new THREE.Group();
+        group.position.set(...data.pos);
+        const materials = [];
+
+        const makeMat = (extra = {}) => {
+          const mat = new THREE.MeshStandardMaterial({
+            color: data.color,
+            roughness: extra.roughness ?? 0.48,
+            metalness: 0.02,
+            map: extra.map ?? null,
+            bumpMap: extra.bumpMap ?? null,
+            bumpScale: extra.bumpScale ?? 0.012,
+            transparent: true,
+            opacity: 0.96
+          });
+          materials.push(mat);
+          return mat;
+        };
+
+        if (data.id === 'brain') {
+          const mat = makeMat({ map: brainTex, bumpMap: brainTex, bumpScale: 0.016, roughness: 0.65 });
+          const left = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), mat);
+          left.scale.set(0.75, 0.92, 1.12);
+          left.position.set(-0.028, 0, 0);
+          const right = left.clone();
+          right.position.set(0.028, 0, 0);
+          left.userData = right.userData = { organId: data.id };
+          group.add(left, right);
+        } else if (data.id === 'trachea') {
+          const mat = makeMat({ roughness: 0.55 });
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 16), mat);
+          tube.userData = { organId: data.id };
+          group.add(tube);
+        } else if (data.id === 'lungs') {
+          const mat = makeMat({ bumpMap: lungBump, bumpScale: 0.014, roughness: 0.68 });
+          const lungL = new THREE.Mesh(new THREE.SphereGeometry(0.072, 24, 24), mat);
+          lungL.scale.set(0.78, 1.38, 0.85);
+          lungL.position.set(-0.088, 0, 0);
+          lungL.rotation.z = 0.08;
+          const lungR = new THREE.Mesh(new THREE.SphereGeometry(0.076, 24, 24), mat);
+          lungR.scale.set(0.84, 1.38, 0.88);
+          lungR.position.set(0.09, 0, 0);
+          lungR.rotation.z = -0.08;
+          lungL.userData = lungR.userData = { organId: data.id };
+          group.add(lungL, lungR);
+        } else if (data.id === 'heart') {
+          const mat = makeMat({ roughness: 0.36 });
+          const cone = new THREE.Mesh(new THREE.SphereGeometry(0.048, 22, 22), mat);
+          cone.scale.set(0.95, 1.25, 0.88);
+          cone.rotation.z = 0.25;
+          const arch = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.009, 10, 18, Math.PI), mat);
+          arch.position.set(0.005, 0.052, 0);
+          cone.userData = arch.userData = { organId: data.id };
+          group.add(cone, arch);
+        } else if (data.id === 'esophagus') {
+          const mat = makeMat({ roughness: 0.55 });
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.3, 14), mat);
+          tube.userData = { organId: data.id };
+          group.add(tube);
+        } else if (data.id === 'liver') {
+          const mat = makeMat({ roughness: 0.38 });
+          const lobeR = new THREE.Mesh(new THREE.SphereGeometry(0.068, 22, 22), mat);
+          lobeR.scale.set(1.25, 0.72, 0.82);
+          lobeR.rotation.z = -0.18;
+          const lobeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 18, 18), mat);
+          lobeL.scale.set(1.15, 0.58, 0.7);
+          lobeL.position.set(-0.068, 0.012, 0.01);
+          lobeR.userData = lobeL.userData = { organId: data.id };
+          group.add(lobeR, lobeL);
+        } else if (data.id === 'gallbladder') {
+          const mat = makeMat({ roughness: 0.42 });
+          const gb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 16), mat);
+          gb.scale.set(0.82, 1.35, 0.82);
+          gb.userData = { organId: data.id };
+          group.add(gb);
+        } else if (data.id === 'stomach') {
+          const mat = makeMat({ roughness: 0.46 });
+          const stCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0.015, 0.065, 0),
+            new THREE.Vector3(-0.032, 0.02, 0.01),
+            new THREE.Vector3(-0.02, -0.045, 0.015),
+            new THREE.Vector3(0.045, -0.04, 0.0)
+          ]);
+          const st = new THREE.Mesh(new THREE.TubeGeometry(stCurve, 22, 0.036, 14, false), mat);
+          st.userData = { organId: data.id };
+          group.add(st);
+        } else if (data.id === 'intestines') {
+          const mat = makeMat({ roughness: 0.52 });
+          // Usus besar membingkai luar
+          const colonCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0.095, -0.09, 0),
+            new THREE.Vector3(0.105, 0.06, 0.01),
+            new THREE.Vector3(0, 0.085, 0.025),
+            new THREE.Vector3(-0.105, 0.06, 0.01),
+            new THREE.Vector3(-0.095, -0.08, 0),
+            new THREE.Vector3(0, -0.11, -0.01)
+          ]);
+          const colon = new THREE.Mesh(new THREE.TubeGeometry(colonCurve, 36, 0.022, 12, false), mat);
+          // Usus halus berkelok di tengah
+          const smallCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-0.055, 0.035, 0.02),
+            new THREE.Vector3(0.055, 0.02, 0.028),
+            new THREE.Vector3(-0.05, -0.01, 0.028),
+            new THREE.Vector3(0.05, -0.035, 0.022),
+            new THREE.Vector3(-0.035, -0.065, 0.015)
+          ]);
+          const small = new THREE.Mesh(new THREE.TubeGeometry(smallCurve, 32, 0.015, 10, false), mat);
+          colon.userData = small.userData = { organId: data.id };
+          group.add(colon, small);
+        } else if (data.id === 'kidneys') {
+          const mat = makeMat({ roughness: 0.42 });
+          const kL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 18), mat);
+          kL.scale.set(0.72, 1.28, 0.65);
+          kL.position.set(-0.075, 0.01, 0);
+          kL.rotation.z = 0.2;
+          const kR = kL.clone();
+          kR.position.set(0.075, -0.015, 0);
+          kR.rotation.z = -0.2;
+          kL.userData = kR.userData = { organId: data.id };
+          group.add(kL, kR);
+        } else if (data.id === 'ureters') {
+          const mat = makeMat({ roughness: 0.55 });
+          const uL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.28, 10), mat);
+          uL.position.set(-0.05, 0, 0.035);
+          uL.rotation.z = -0.18;
+          const uR = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.28, 10), mat);
+          uR.position.set(0.05, 0, 0.035);
+          uR.rotation.z = 0.18;
+          uL.userData = uR.userData = { organId: data.id };
+          group.add(uL, uR);
+        } else if (data.id === 'bladder') {
+          const mat = makeMat({ roughness: 0.48 });
+          const bl = new THREE.Mesh(new THREE.SphereGeometry(0.042, 18, 18), mat);
+          bl.scale.set(1.05, 0.9, 0.92);
+          bl.userData = { organId: data.id };
+          group.add(bl);
+        }
+
+        bodyGroup.add(group);
+
+        const labelEl = document.createElement('div');
+        labelEl.className = 'organ-label';
+        labelEl.textContent = data.name;
+        labelsContainer.appendChild(labelEl);
+
+        organObjects[data.id] = { data, group, materials, labelEl };
+      });
+    }
+
+    function buildSimParticles() {
+      simParticle = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0x5eead4 })
+      );
+      simParticle2 = new THREE.Mesh(
+        new THREE.SphereGeometry(0.018, 14, 14),
+        new THREE.MeshBasicMaterial({ color: 0x60a5fa })
+      );
+      simParticle.visible = false;
+      simParticle2.visible = false;
+      bodyGroup.add(simParticle, simParticle2);
+    }
+
+    // =========================================================================
+    // 4. LOGIKA LAYER MODE & SMART DIMMING ELEGAN
+    // =========================================================================
+    function applyLayerMode(mode) {
+      state.layerMode = mode;
+
+      skinMeshes.forEach((m) => {
+        if (mode === 'full_skin') {
+          m.visible = true;
+          m.material.color.setHex(0xffffff);
+          m.material.opacity = 0.94;
+          m.material.depthWrite = true;
+          m.material.roughness = 0.62;
+        } else if (mode === 'organ_xray') {
+          m.visible = true;
+          m.material.color.setHex(0xb8cde0);
+          m.material.opacity = 0.16;
+          m.material.depthWrite = false;
+          m.material.roughness = 0.25;
+        } else {
+          m.visible = false;
+        }
+      });
+
+      skeletonGroup.visible = (mode === 'organ_xray');
+      muscleMeshes.forEach((m) => { m.visible = (mode === 'vascular_muscular'); });
+      vesselGroup.visible = (mode === 'vascular_muscular');
+
+      document.querySelectorAll('.layer-btn').forEach((btn) => {
+        const active = btn.dataset.layer === mode;
+        btn.className = active
+          ? 'layer-btn flex-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-200 text-slate-900 shadow transition'
+          : 'layer-btn flex-1 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition';
+      });
+    }
+
+    function applySmartDimming() {
+      const highlightedList = SMART_DIMMING_MATRIX[state.activeSystem] || [];
+      Object.values(organObjects).forEach((obj) => {
+        const isHigh = state.activeSystem === 'all' || highlightedList.includes(obj.data.id);
+        obj.materials.forEach((mat) => {
+          if (isHigh) {
+            mat.color.setHex(obj.data.color);
+            mat.opacity = 0.98;
+          } else {
+            mat.color.setHex(0x475569);
+            mat.opacity = 0.22;
+          }
+        });
+      });
+
+      document.querySelectorAll('.sys-btn').forEach((btn) => {
+        const active = btn.dataset.system === state.activeSystem;
+        btn.className = active
+          ? 'sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-teal-500/90 text-slate-950 shadow transition'
+          : 'sys-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 transition';
+      });
+
+      renderSimulationPanel();
+    }
+
+    function renderSimulationPanel() {
+      const panel = document.getElementById('sim-panel');
+      const btnContainer = document.getElementById('sim-buttons');
+      const descEl = document.getElementById('sim-desc');
+      const options = SIM_OPTIONS[state.activeSystem] || [];
+
+      if (options.length === 0) {
+        panel.classList.add('hidden');
+        state.activeSim = 'none';
+        simParticle.visible = false;
+        simParticle2.visible = false;
+        return;
+      }
+
+      panel.classList.remove('hidden');
+      btnContainer.innerHTML = '';
+      descEl.classList.add('hidden');
+
+      options.forEach((opt) => {
+        const b = document.createElement('button');
+        const active = state.activeSim === opt.id;
+        b.textContent = opt.label;
+        b.className = active
+          ? 'shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-400 text-slate-950 shadow transition'
+          : 'shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/85 text-slate-200 hover:bg-slate-700 transition';
+        b.addEventListener('click', () => {
+          state.activeSim = opt.id;
+          state.isSimPlaying = true;
+          document.getElementById('btn-sim-play').textContent = 'Pause';
+          descEl.textContent = opt.desc;
+          descEl.classList.remove('hidden');
+          renderSimulationPanel();
+        });
+        btnContainer.appendChild(b);
+        if (active) {
+          descEl.textContent = opt.desc;
+          descEl.classList.remove('hidden');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 5. UPDATE LABEL 3D & LOOP ANIMASI
+    // =========================================================================
+    function updateLabels() {
+      if (!state.showLabels) {
+        labelsContainer.style.display = 'none';
+        return;
+      }
+      labelsContainer.style.display = 'block';
+      const highlightedList = SMART_DIMMING_MATRIX[state.activeSystem] || [];
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+
+      Object.values(organObjects).forEach((obj) => {
+        const isHigh = state.activeSystem === 'all' || highlightedList.includes(obj.data.id);
+        if (!isHigh) {
+          obj.labelEl.style.opacity = '0';
+          return;
+        }
+        const v = obj.group.position.clone();
+        v.y += 0.055;
+        v.project(camera);
+
+        if (v.z > 1) {
+          obj.labelEl.style.opacity = '0';
+          return;
+        }
+        obj.labelEl.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+        obj.labelEl.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+        obj.labelEl.style.opacity = '1';
+      });
+    }
+
+    function updateSimulations(dt) {
+      if (state.isSimPlaying) simClock += dt;
+      const t = simClock;
+
+      const heartObj = organObjects['heart'];
+      if (heartObj) heartObj.group.scale.setScalar(1 + Math.sin(t * 6.0) * 0.055);
+
+      if (state.activeSim === 'none') {
+        simParticle.visible = false;
+        simParticle2.visible = false;
+        return;
+      }
+
+      simParticle.visible = true;
+      simParticle2.visible = false;
+
+      if (state.activeSim === 'resp_normal') {
+        simParticle.material.color.setHex(0x5eead4);
+        simParticle.position.set(0, 1.38 + Math.sin(t * 2.2) * 0.14, 0.075);
+        const lungs = organObjects['lungs'];
+        if (lungs) lungs.group.scale.setScalar(1 + Math.sin(t * 2.2) * 0.055);
+      } else if (state.activeSim === 'resp_cough') {
+        simParticle.material.color.setHex(0xfbbf24);
+        const burst = (t * 3.8) % 1;
+        simParticle.position.set(0, 1.25 + burst * 0.42, 0.08 + burst * 0.24);
+      } else if (state.activeSim === 'resp_choke') {
+        simParticle.material.color.setHex(0xf87171);
+        simParticle.position.set(0, 1.40 + Math.sin(t * 16) * 0.012, 0.065);
+      } else if (state.activeSim === 'dig_peristalsis') {
+        simParticle.material.color.setHex(0x86efac);
+        const p = (t * 0.55) % 1;
+        simParticle.position.set(Math.sin(p * Math.PI) * -0.055, 1.40 - p * 0.62, 0.085);
+      } else if (state.activeSim === 'dig_bile') {
+        simParticle.material.color.setHex(0xbef264);
+        const p = (t * 0.85) % 1;
+        simParticle.position.set(0.08 - p * 0.08, 0.99 - p * 0.18, 0.095);
+      } else if (state.activeSim === 'exc_nephron') {
+        simParticle.material.color.setHex(0xfde047);
+        const p = (t * 0.8) % 1;
+        simParticle.position.set(-0.07 + p * 0.06, 0.94 - p * 0.33, -0.035 + p * 0.075);
+      } else if (state.activeSim === 'circ_heartbeat') {
+        simParticle.material.color.setHex(0xe05252);
+        simParticle2.visible = true;
+        simParticle2.material.color.setHex(0x60a5fa);
+        const a = t * 2.4;
+        simParticle.position.set(Math.cos(a) * 0.13, 1.18 + Math.sin(a) * 0.22, 0.11);
+        simParticle2.position.set(Math.cos(a + Math.PI) * 0.11, 1.21 + Math.sin(a + Math.PI) * 0.15, 0.09);
+      }
+    }
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+      controls.update();
+      updateSimulations(dt);
+      renderer.render(scene, camera);
+      updateLabels();
+    }
+
+    // =========================================================================
+    // 6. INTERAKSI, TOAST & CLEAR PRINT (PNG PUTIH BERSIH)
+    // =========================================================================
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast-msg');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    function onPointerDown(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const organMeshes = [];
+      Object.values(organObjects).forEach((o) => o.group.traverse((c) => { if (c.isMesh) organMeshes.push(c); }));
+      const intersects = raycaster.intersectObjects(organMeshes);
+      if (intersects.length > 0) {
+        const found = ORGAN_DATA.find((d) => d.id === intersects[0].object.userData.organId);
+        if (found) showToast(`${found.name}: ${found.info}`);
+      }
+    }
+
+    function onWindowResize() {
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || window.innerHeight;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+    }
+
+    function exportClearPrintPNG() {
+      const prevBg = scene.background;
+      scene.background = new THREE.Color(0xffffff);
+      renderer.render(scene, camera);
+
+      const w = renderer.domElement.width;
+      const h = renderer.domElement.height;
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h + 92;
+      const ctx = off.getContext('2d');
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, off.width, off.height);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 28px Inter, sans-serif';
+      ctx.fillText('BioVis 3D: Human Systems', 28, 42);
+      ctx.fillStyle = '#475569';
+      ctx.font = '18px Inter, sans-serif';
+      ctx.fillText(`Sistem: ${SYSTEM_LABELS[state.activeSystem]}  |  Mode: ${LAYER_LABELS[state.layerMode]}`, 28, 70);
+      ctx.drawImage(renderer.domElement, 0, 92);
+
+      scene.background = prevBg;
+      renderer.render(scene, camera);
+
+      const link = document.createElement('a');
+      link.download = `BioVis3D-${state.activeSystem}-${state.layerMode}.png`;
+      link.href = off.toDataURL('image/png', 1.0);
+      link.click();
+      showToast('Snapshot PNG siap cetak berhasil diunduh!');
+    }
+
+    document.querySelectorAll('.sys-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeSystem = btn.dataset.system;
+        state.activeSim = 'none';
+        applySmartDimming();
+      });
+    });
+
+    document.querySelectorAll('.layer-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyLayerMode(btn.dataset.layer));
+    });
+
+    document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels;
+      e.currentTarget.textContent = state.showLabels ? 'Label: ON' : 'Label: OFF';
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      camera.position.set(0, 1.06, 3.05);
+      controls.target.set(0, 0.98, 0);
+      controls.update();
+      state.activeSystem = 'all';
+      state.activeSim = 'none';
+      applyLayerMode('organ_xray');
+      applySmartDimming();
+      showToast('Tampilan kamera direset.');
+    });
+
+    document.getElementById('btn-sim-play').addEventListener('click', (e) => {
+      state.isSimPlaying = !state.isSimPlaying;
+      e.currentTarget.textContent = state.isSimPlaying ? 'Pause' : 'Play';
+    });
+
+    document.getElementById('btn-export-png').addEventListener('click', exportClearPrintPNG);
+
+    window.onload = function () {
+      initScene();
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
+```
